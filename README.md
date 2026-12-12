@@ -141,7 +141,7 @@ Market data comes from [Jarvis](https://github.com/JarvisTradingLabs/jarvis): it
 specifications and the Parquet catalog, and alphax reads its bars into a panel:
 
 ```bash
-uv sync                                          # alphax plus the sibling Jarvis checkout
+uv sync                                          # alphax plus Jarvis from GitHub (main; needs repo access)
 python examples/jarvis_catalog.py                # synthetic bars in a temporary catalog, offline
 python examples/jarvis_catalog.py --catalog DIR --sync --start 2024-01-01   # public Binance bars
 ```

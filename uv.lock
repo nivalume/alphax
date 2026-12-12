@@ -22,7 +22,7 @@ research = [
 [package.metadata]
 requires-dist = [
     { name = "alphax-trader", extras = ["data"], editable = "crates/alphax-py" },
-    { name = "jarvis", editable = "../../jarvis" },
+    { name = "jarvis", git = "https://github.com/JarvisTradingLabs/jarvis?branch=main" },
 ]
 
 [package.metadata.requires-dev]
@@ -226,36 +226,11 @@ wheels = [
 [[package]]
 name = "jarvis"
 version = "0.1.0"
-source = { editable = "../../jarvis" }
+source = { git = "https://github.com/JarvisTradingLabs/jarvis?branch=main#6ec01ae9f4529fee451458b380221d296f8b9051" }
 dependencies = [
     { name = "pyarrow" },
     { name = "pydantic" },
     { name = "requests" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "alembic", marker = "extra == 'server'", specifier = ">=1.20.1" },
-    { name = "boto3", marker = "extra == 'server'", specifier = ">=1.36" },
-    { name = "ccxt", marker = "extra == 'server'", specifier = ">=4.4" },
-    { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.115" },
-    { name = "psycopg", extras = ["binary"], marker = "extra == 'server'", specifier = ">=3.3.9" },
-    { name = "pyarrow", specifier = ">=18" },
-    { name = "pydantic", specifier = ">=2.12" },
-    { name = "pydantic-settings", marker = "extra == 'server'", specifier = ">=2.16.3" },
-    { name = "requests", specifier = ">=2.32" },
-    { name = "rich", marker = "extra == 'server'", specifier = ">=15.0.0" },
-    { name = "sqlalchemy", marker = "extra == 'server'", specifier = ">=2.1.9" },
-    { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.34" },
-]
-provides-extras = ["server"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "basedpyright", specifier = ">=1.39" },
-    { name = "httpx", specifier = ">=0.28" },
-    { name = "jarvis", extras = ["server"] },
-    { name = "ruff", specifier = ">=0.15" },
 ]
 
 [[package]]

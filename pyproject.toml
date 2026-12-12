@@ -2,7 +2,7 @@
 name = "alphax-dev"
 version = "0.0.0"
 requires-python = ">=3.14,<3.15"
-# Jarvis is not on PyPI: the sibling checkout provides it during development.
+# Jarvis is not on PyPI: uv installs it from its private GitHub repository (main).
 dependencies = ["alphax-trader[data]", "jarvis"]
 
 [tool.uv]
@@ -10,7 +10,7 @@ package = false
 
 [tool.uv.sources]
 alphax-trader = { path = "crates/alphax-py", editable = true }
-jarvis = { path = "../../jarvis", editable = true }
+jarvis = { git = "https://github.com/JarvisTradingLabs/jarvis", branch = "main" }
 
 [dependency-groups]
 research = ["openai>=1", "pymupdf", "pytest>=7", "pyyaml"]
