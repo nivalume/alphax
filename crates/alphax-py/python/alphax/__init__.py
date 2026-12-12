@@ -71,7 +71,6 @@ from . import (
     tools,
     validation,
 )
-from ._alphax import InstrumentId, BarType
 from ._alphax import Context, Portfolio, Segment, SimState
 
 __all__ = [
@@ -109,8 +108,6 @@ __all__ = [
     "signals",
     "synthetic",
     "validation",
-    "InstrumentId",
-    "BarType",
     "from_order_func",
     "from_orders",
     "load",

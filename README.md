@@ -105,7 +105,7 @@ over in batches.
 ## Install
 
 ```bash
-pip install alphax-trader            # extras: [data], [plot], [pandas]
+pip install alphax-trader            # extras: [data] (Jarvis), [plot], [pandas]
 ```
 
 The PyPI project is `alphax-trader`; the module is still `import alphax`.
@@ -137,20 +137,16 @@ Each parameter set gets an independent 100,000 account. The example prints
 account equity, cash, positions and statistics, and checks that equity equals
 cash plus the symbols' market value. Prices are synthetic; no downloads needed.
 
-For Bars + funding + news from a catalog or standalone files:
+Market data comes from [Jarvis](https://github.com/JarvisTradingLabs/jarvis): it owns instrument IDs, bar
+specifications and the Parquet catalog, and alphax reads its bars into a panel:
 
 ```bash
-python -m pip install -e 'crates/alphax-py[data]'
-python examples/local_data.py                   # the data layer on its own, offline
-python examples/multi_data.py --source catalog  # also parquet / csv
-python examples/crypto.py --demo
-# Full USD-M history from Binance Vision (writes ~/.cache/alphax/catalog):
-python examples/download_binance_vision.py
+uv sync                                          # alphax plus the sibling Jarvis checkout
+python examples/jarvis_catalog.py                # synthetic bars in a temporary catalog, offline
+python examples/jarvis_catalog.py --catalog DIR --sync --start 2024-01-01   # public Binance bars
 ```
 
-The offline data example uses two complete `symbol.venue` identities and four
-parameter pairs. Prices stay `[T,2]`; signals are `[T,8]`, with `column_map`
-sharing prices across parameters. See the [data API](crates/alphax-py/README.md#local-data-and-parameter-sweeps).
+See the [data API](crates/alphax-py/README.md#jarvis-data-and-parameter-sweeps).
 
 ## Developing
 
@@ -161,11 +157,10 @@ cargo fmt --check
 pytest crates/alphax-py/tests -q
 ```
 
-Local CSV/Parquet reading and alignment live in Python (`alphax.data`), on
-pyarrow and NumPy. User Schemas name the columns and decode each Arrow batch
-before simulation; the Rust compute crates stay independent of file I/O.
-Binance HTTP and cache writing live only in examples. Parallel account
-execution uses `std::thread::scope`.
+Market data is Jarvis's: `alphax.data.load_bars` reads its bar tables into
+NumPy before simulation, and alphax defines no instrument or bar types of its
+own. The Rust compute crates stay independent of file I/O, and downloading
+belongs to Jarvis. Parallel account execution uses `std::thread::scope`.
 
 To release, set `version` in `Cargo.toml` (`[workspace.package]`) and
 `__version__` in `crates/alphax-py/python/alphax/__init__.py`, commit, and

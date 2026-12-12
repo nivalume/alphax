@@ -2,13 +2,15 @@
 name = "alphax-dev"
 version = "0.0.0"
 requires-python = ">=3.14,<3.15"
-dependencies = ["alphax-trader[data]"]
+# Jarvis is not on PyPI: the sibling checkout provides it during development.
+dependencies = ["alphax-trader[data]", "jarvis"]
 
 [tool.uv]
 package = false
 
 [tool.uv.sources]
 alphax-trader = { path = "crates/alphax-py", editable = true }
+jarvis = { path = "../../jarvis", editable = true }
 
 [dependency-groups]
 research = ["openai>=1", "pymupdf", "pytest>=7", "pyyaml"]

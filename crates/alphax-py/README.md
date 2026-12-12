@@ -395,86 +395,40 @@ entries = np.zeros_like(values["trend"], dtype=bool)
 entries[1:] = values["trend"][:-1] > 0
 ```
 
-## Local data and parameter sweeps
+## Jarvis data and parameter sweeps
 
-Install `pip install -e 'crates/alphax-py[data]'` for local CSV/Parquet sources.
-NumPy-only backtests still work without PyArrow. `alphax.data` owns reading,
-validation, BarPanel construction and auxiliary alignment, in Python: pyarrow
-feeds Arrow batches to the caller's decoder, and NumPy assembles the panel and
-answers the asof/window views.
+Market data belongs to [Jarvis](https://github.com/JarvisTradingLabs/jarvis): it owns
+instrument IDs (`jarvis.models.InstrumentId`), bar specifications
+(`BarSpecification`), queries (`jarvis.sdk.DataQuery`) and the Parquet catalog,
+and alphax defines none of them. Install `alphax-trader[data]` to read it;
+NumPy-only backtests still work without Jarvis, and `import alphax` never
+imports it.
 
-`InstrumentId.parse("ADAUSDC.BINANCE")` separates `symbol` and `venue`.
-`BarType.parse("ADAUSDC.BINANCE-1-MINUTE-LAST-EXTERNAL")` additionally preserves
-step, aggregation, price type and source. Namespace names do not identify bars:
-a successfully parsed source BarType does. `prepare()` requires the five
-float64 OHLCV fields and ignores additional decoded fields.
-
-A `DataSchema(name, input, output, decode, event_time=..., available_time=...,
-instrument=...)` applies identically to all readers. `input` and `output` are
-PyArrow schemas; `decode(batch, context)` returns a PyArrow RecordBatch. Input
-fields select Parquet columns and supply CSV types (CSV must have a header;
-column order and extra columns do not matter). Output fields are validated by
-name, dtype and nullability. The decoder owns vendor encodings and units.
-`context` contains `key`, `path`, `instrument`, and parsed `bar_type` when present.
-The two time columns must contain non-null uint64 UTC nanoseconds. They can be
-the same column. `instrument="source"` uses the source key;
-`instrument=("symbol", "venue")` uses decoded string columns; `instrument=None`
-means global data, broadcast only when an aligned view is requested.
+`alphax.data.load_bars(source, bar_spec, query)` reads Jarvis bars into a
+`BarPanel`. `source` is anything with Jarvis's `bars(bar_spec, query)`: a local
+catalog (`LocalMarketData`), the server-backed `JarvisClient.data`, or
+`BinanceClient`. Downloading stays in Jarvis (`sync_bars`); alphax only reads.
 
 ```python
-# One path is all a source needs: a file, a directory of one key's files, or a
-# directory whose children are named after the keys.
-panel = alphax.data.load("/data/crypto_bar", bar_schema, bar_types).prepare()
-panel = alphax.data.load(f"/data/crypto_bar/{bar_types[0]}", bar_schema).prepare()
-funding = alphax.data.load("/data/crypto_funding_rate", funding_schema, instruments)
-fields = {
-    "close": panel.close,
-    "funding_rate": funding.asof(panel, field="rate"),
-    "news_sentiment": funding.window(panel, field="sentiment", window="30m",
-                                     agg="mean", empty=0.0),
-}
+from jarvis.sdk import DataQuery, LocalMarketData
+
+query = DataQuery(instrument_ids=["BTCUSDT.BINANCE", "ETHUSDT.BINANCE"], start=start, end=end)
+panel = alphax.data.load_bars(LocalMarketData(catalog_dir), "1-DAY-LAST", query)
+panel.instruments, panel.bar_spec   # Jarvis types, in query order
+panel.close                         # float64, Fortran-ordered [T, S]
+panel = panel.drop_missing()        # only the times every instrument has a bar
 ```
 
-A `Source` binds files to a decoder when the read should be deferred or repeated:
-
-```python
-source = alphax.data.Source("/data/crypto_bar", bar_schema, bar_types)
-panel = source.prepare(start=start_ns, end=end_ns)
-# The same mapping form names the keys and paths explicitly.
-source = alphax.data.Source({bar_types[0]: "ada.csv", bar_types[1]: "eth.csv"}, bar_schema)
-```
-
-With one path, the files are found like this, per key, first match wins: the
-path is a file; `path/<key>` is a file; `path/<key>` is a directory, whose data
-files are read in filename order; or the path is a directory holding one key's
-files, which works for a single key only. A directory whose children are named
-after the keys has no instrument of its own, so it needs `instruments`; a single
-key's directory names it, and a file name is never read as data. Only content
-decides a format, so gzip is transparent (`.csv.gz`, or gzip under any name) and
-a wrongly named file still reads correctly. Gzipped Parquet is refused: Parquet
-compresses internally and its reader needs to seek. Layouts such as
-`<root>/data/<schema>/<instrument>/` are the caller's: pass `<root>/data/<schema>`
-as the path and the instrument list, and nothing about that convention enters
-alphax.
-
-`start` and `end` on `alphax.data.load()` are uint64 UTC nanoseconds or ISO-8601
-strings; `Source.load()` and `Source.prepare()` take nanoseconds only. Either way
-they bound the decoded availability column, half open, and never a file name:
-history an asof or window view needs must be inside the range.
-
-`BarPanel.time` is the sorted union of available bar timestamps. Missing cells
-remain NaN; duplicate timestamps within one series raise an error. Each OHLCV
-field has Fortran-contiguous shape `[T,S]`; `bar_types` and `instruments` describe
-its columns. Rolling factor windows count panel rows, including gaps, so choose
-the decoder's availability clock deliberately when feeds have different clocks.
-`Dataset.batches` exposes `(DecodeContext, RecordBatch)` pairs including text.
-
-`asof` uses the latest available row at or before panel time; equal timestamps
-use the last row in stable input order, and missing history produces NaN.
-`window` includes `(t-window,t]`: sum/mean skip null/nonfinite observations and
-use `empty` when none remain; count counts all rows and returns zero for an
-empty window. Both views align by complete instrument identity, never bare
-symbol. Funding is a factor input, not an automatic funding cash flow.
+Each row is a bar close time (`ts_close`, int64 UTC nanoseconds): the first
+moment the bar could be traded on, as in jarvistrader. `time` is the sorted
+union of every instrument's close times, and an instrument without a bar at a
+row is NaN there, as is a volume the venue did not report. Columns follow
+`query.instrument_ids`, which a query must name (a universe has no column
+order); repeated IDs keep their first position. `query.start`/`end` are Jarvis's
+window, which filters by bar open time. `load_bars` raises `ValueError` for a
+universe query, an instrument with no bars in the window (sync it first), bars
+the query did not ask for, or two bars of one instrument closing at the same
+time. Rolling factor windows count panel rows, including gaps.
 
 Both simulation entry points accept `column_map`. Market OHLC arrays retain
 `[T,S]`; signals, orders, fees, sizes and other trading parameters use `[T,C]`,
@@ -493,37 +447,21 @@ statistics both read through the map; prices are never tiled by parameter.
 Factor computation remains the existing FactorSet implementation. Threads split
 independent simulation accounts; rows inside each account remain sequential.
 
-Runnable examples (all except explicit fetch can run offline):
+Runnable examples (all except `--sync` run offline):
 
 ```sh
-python examples/local_data.py              # one path: file, instrument directory, schema directory
-python examples/multi_data.py --source catalog
-python examples/multi_data.py --source parquet
-python examples/multi_data.py --source csv
-python examples/crypto.py --demo
+python examples/jarvis_catalog.py          # synthetic bars written to a temporary Jarvis catalog
+python examples/jarvis_catalog.py --catalog DIR                     # an existing catalog, read only
+python examples/jarvis_catalog.py --catalog DIR --sync --start 2024-01-01   # Binance bars via Jarvis
 python examples/sweep.py
 python examples/portfolio.py
-# Full BTC/ETH/SOL/BNB USD-M history from Binance Vision:
-python examples/download_binance_vision.py
-# Optional real Binance download followed by read-only backtesting:
-python examples/fetch.py --symbols BTCUSDT.BINANCE,ETHUSDT.BINANCE --interval 1d --from 2021-01-01
-python examples/crypto.py --symbols BTCUSDT.BINANCE,ETHUSDT.BINANCE --interval 1d
 ```
 
-`multi_data.py` supplies complete decoders and deterministic temporary samples;
-`--dir` switches to existing files without writing samples. It prints stage
-timings and source/expanded price bytes. Close-derived signals execute one row
-later. Synthetic examples use `.SIM` venues or explicitly synthetic Binance
-sample data.
-
-Migration: `alphax.data.load_cached/align/fetch_*` have been removed, and so
-have `alphax.data.Catalog` and `alphax.data.files`: `Catalog(root, schemas=[...])
-.source(name, keys=keys)` becomes `Source(root / "data" / name, schema, keys)`,
-and `files({key: path}, schema=schema)` becomes `Source({key: path}, schema)`.
-Download/resume/write helpers and interval annualization now live
-only in `examples/binance.py`. New fetch filenames include the venue, e.g.
-`BTCUSDT.BINANCE-1d.csv`; old files may be passed directly to `Source` with an
-explicit full BarType key. There is no automatic rename or cache migration.
+Migration: the local-file layer is gone. `alphax.InstrumentId`, `alphax.BarType`,
+`alphax.data.DataSchema`, `Source`, `Dataset`, `load` and the `asof`/`window`
+views were removed, as were the Binance download examples: sync data with
+Jarvis, then read it with `alphax.data.load_bars`. `BarPanel` now carries
+`instruments` (Jarvis IDs) and `bar_spec` instead of `bar_types`.
 
 ## Build
 
@@ -574,8 +512,7 @@ return, its metrics, its statistics table, and its order, trade, log and cash
 records as NumPy arrays. `Expression`, `FactorSet`, `alpha158()`, and
 `alpha360()` expose the Rust factor-expression engine through the same NumPy
 boundary.
-`alphax.data` supplies Binance Spot download, CSV caching and aligned OHLCV arrays
-in Python.
+`alphax.data.load_bars` reads Jarvis bars into aligned OHLCV arrays.
 
 The portfolio also answers how much was at work and how each trade went:
 `pf.allocations()`, `pf.long_exposure()`, `pf.short_exposure()`,

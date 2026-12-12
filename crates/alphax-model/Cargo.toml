@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Domain model for alphax: fixed-point values, identifiers, bars, enums"
+description = "Domain model for alphax: the OHLCV panel layout and execution enums"
 
 [lints]
 workspace = true

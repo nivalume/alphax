@@ -19,7 +19,7 @@ alphax 是一个并行、因子驱动的向量化回测引擎：Rust 写的内�
 
 ```mermaid
 flowchart LR
-    Data["数据接入<br/>alphax.data (Python)<br/>OHLCV [T × S]"] --> Factor["因子与指标<br/>alphax-expr<br/>alphax-indicators<br/>Matrix [T × S]"]
+    Data["数据接入<br/>Jarvis → alphax.data.load_bars<br/>OHLCV [T × S]"] --> Factor["因子与指标<br/>alphax-expr<br/>alphax-indicators<br/>Matrix [T × S]"]
     Factor --> Signal["信号生成<br/>alphax-signals<br/>SignalSweep 展开列<br/>bool [T × C]"]
     Signal --> Sim["向量化模拟<br/>alphax-sim 两条循环<br/>按账户组并行"]
     Sim --> Rec["记录生成<br/>alphax-records<br/>成交 · 现金流 · 日志"]
@@ -32,7 +32,7 @@ flowchart LR
 
     subgraph Foundation["底层地基（每一层都依赖）"]
         Core["alphax-core: Matrix · FlexArray · Columns · 容差 math · 确定性随机数 · Error"]
-        Model["alphax-model: 撮合枚举 · InstrumentId · BarType · OhlcvPanel · 定点数"]
+        Model["alphax-model: 撮合枚举 · OhlcvPanel"]
     end
     Foundation -.-> Sim
     Foundation -.-> Factor
@@ -69,7 +69,7 @@ flowchart TD
 | crate | 直接依赖（工作区内） | 职责 |
 |----|----|----|
 | [alphax-core](alphax-core.md) | — | `Matrix`（列主序 f64）、`FlexArray`（不展开的广播）、`Columns`（多级列标签）、`math`（浮点容差）、`random`（按键计算的随机数）、`Error`。 |
-| [alphax-model](alphax-model.md) | core | 撮合枚举（判别值固定，写进记录）、`InstrumentId` / `BarType`、`OhlcvPanel`、定点数 `Price` / `Quantity`。 |
+| [alphax-model](alphax-model.md) | core | 撮合枚举（判别值固定，写进记录）、`OhlcvPanel`。品种标识、K 线规格与定点价格都归 Jarvis，这里一个都不定义。 |
 | [alphax-generic](alphax-generic.md) | core | 滚动 / 扩展 / 指数加权窗口、平移、填充、交叉；按种子生成的合成价格。 |
 | [alphax-signals](alphax-signals.md) | core | 信号清洗、生成出场、排名、区间、随机信号、标签。 |
 | [alphax-exec](alphax-exec.md) | core、model | 撮合内核 `execute_order`：一笔订单在一个账户状态上成交多少、什么价、多少手续费。 |
@@ -145,29 +145,18 @@ flowchart TD
 
 <a id="data"></a>
 
-## 数据：Python 层的 alphax.data
+## 数据：Jarvis 提供，alphax.data 只读
 
-读本地数据不在 Rust 里。`alphax.data`（`crates/alphax-py/python/alphax/data.py`）在 Python 侧做四件事：把一个路径解析成要读的文件、用 pyarrow 逐批读出 Arrow `RecordBatch`、调用户的解码器、把结果拼成面板或按可用时间对齐。Rust 侧只留 `InstrumentId` 与 `BarType` 两个身份类型（`crates/alphax-py/src/data.rs`），撮合与因子拿到的始终是 NumPy 数组。它不下载、不建目录、不写文件；Binance 的下载脚本在 `examples/` 里。
+行情数据归 Jarvis：品种标识（`jarvis.models.InstrumentId`）、K 线规格（`BarSpecification`）、查询（`jarvis.sdk.DataQuery`）和 Parquet catalog 都由它定义和管理，alphax 一个类型都不自己定义。下载也在 Jarvis 里（`BinanceClient.sync_bars`、`JarvisClient.data.sync_bars`），alphax 不下载、不写文件。
 
-### 1. 源与 schema
+`alphax.data.load_bars(source, bar_spec, query)`（`crates/alphax-py/python/alphax/data.py`）是唯一入口：`source` 是任何带 Jarvis `bars(bar_spec, query)` 方法的对象——本地 catalog `LocalMarketData`、连服务端的 `JarvisClient.data`，或 `BinanceClient`。它把 Jarvis 的 K 线表（`BAR_SCHEMA`：decimal 价格，`ts_open` / `ts_close` 纳秒）转成 `BarPanel`：
 
-`Source(path, schema, instruments)` 把路径与键绑在一起，`alphax.data.load(path, schema, instruments, start=, end=)` 是一步到位的形式。路径按顺序解析，命中即停：路径是文件就用它；`path/<key>` 是文件就用它；`path/<key>` 是目录就扫这个目录；路径是目录且只给一个键就扫这个目录。所以同一次调用覆盖三种粒度——直接给文件、给某个 instrument 的目录、给按 instrument 分目录的 schema 目录。目录只在直接子文件里按扩展名取 `.csv` / `.parquet` / `.csv.gz` / `.parquet.gz`，跳过隐藏文件，按文件名排序，一个都没匹配上就报错并带上目录。键必须是单个路径组件（拒绝 `/`、`\`、`..`），因为它会被拼进路径。这里没有硬编码的目录约定：`<root>/data/<schema>/<instrument>/` 由调用方自己拼。
+- **行**是 K 线收盘时间 `ts_close`（int64 UTC 纳秒），也就是这根 K 线最早能被用来交易的时刻，与 jarvistrader 的口径一致；`time` 是所有品种收盘时间的并集，排好序。
+- **列**按 `query.instrument_ids` 的顺序，所以查询必须显式给出品种（universe 没有列顺序）；重复的 ID 保留第一次的位置。
+- **值**是五个 F 序 `[T × S]` 的 float64 数组。某个品种在某行没有 K 线就是 NaN，交易所没报成交量也是 NaN。
+- **报错**：universe 查询、窗口里某个品种一根 K 线都没有（需要先同步）、返回了没请求的品种、同一品种两根 K 线同一时刻收盘，都抛 `ValueError`。
 
-`DataSchema` 写明输入列、输出列、事件时间、可用时间（都是 UTC 纳秒的 uint64）以及标的从哪来：源的键、两列 symbol / venue，或全局（不属于任何标的）。
-
-### 2. 解码
-
-一次 `load` 逐批读文件，把每个 Arrow `RecordBatch` 交给调用方的解码器，再按 `[start, end)` 过滤。先解码再过滤，因为解码器可以改时间。键能解析成 `BarType` 的源是 K 线序列。格式由内容决定，不看文件名：前两字节是 gzip 魔数就解压，再看开头是不是 Parquet 的 `PAR1`，否则当 CSV。所以 `.csv.gz`、改了名的 gzip 文件、Parquet 内容配 `.csv` 后缀都能正确读出；gzip 的 Parquet 直接报错，因为 Parquet 自带压缩且读取需要 seek。CSV 与 Parquet 都只读 `input` 里声明的列（投影下推），文件里的其他列不会被读。
-
-### 3. K 线面板
-
-`Dataset.prepare` 把各个 K 线源按可用时间的并集排成行、每个 `BarType` 一列，得到 `BarPanel`（时间轴 + 五个 F 序 `[T × S]` 数组）。某个标的在某行没有 K 线就是 NaN；同一源同一时刻两根 K 线报错。
-
-### 4. 按时点对齐
-
-`Dataset.asof` 与 `Dataset.window` 把资金费、新闻等事件按**可用时间**对齐到目标时间轴：每个时刻取最近一个已经可用的值，或者在一个窗口里求和、计数、取均值。按可用时间而不是事件时间，所以不会读到未来。两边都用 `searchsorted` 定位，一次向量化算完，并列时间取输入顺序里的最后一行。
-
-> 本节描述的是把读取搬到 Python 之后的接口；行号仍对应 1d573df，重钉 commit 时需重核。
+`query.start` / `end` 是 Jarvis 的窗口，按开盘时间过滤。`import alphax` 不会导入 Jarvis，只跑 NumPy 模拟的人不需要装它。
 
 <a id="kernel"></a>
 
@@ -603,8 +592,8 @@ flowchart TD
 <td>列标签、广播、列主序矩阵、容差、按键计算的随机数。</td>
 </tr>
 <tr>
-<td class="mono"><a href="https://github.com/nivalume/alphax/blob/1d573df0430fa5cd3a2416300603c7147f3c6a13/crates/alphax-py/python/alphax/data.py">alphax-py/python/alphax/data.py</a> · <a href="https://github.com/nivalume/alphax/blob/1d573df0430fa5cd3a2416300603c7147f3c6a13/crates/alphax-py/src/data.rs">src/data.rs</a></td>
-<td>Source、resolve、DataSchema、load、prepare / asof / window。</td>
+<td class="mono">alphax-py/python/alphax/data.py</td>
+<td>BarPanel、load_bars（读 Jarvis K 线；改写后尚未钉到 commit）。</td>
 </tr>
 <tr>
 <td class="mono"><a href="https://github.com/nivalume/alphax/blob/1d573df0430fa5cd3a2416300603c7147f3c6a13/crates/alphax-exec/src/kernel.rs">alphax-exec/src/kernel.rs</a></td>

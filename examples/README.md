@@ -26,7 +26,7 @@ uv run python examples/live_scale_and_ops.py
 | :--- | :--- |
 | [`sweep.py`](./sweep.py) | `@alphax.strategy` decorator, `alphax.factors`, `crossed_above` / `crossed_below`, single backtest `.run()`, and Cartesian parameter `.sweep()`. |
 | [`portfolio.py`](./portfolio.py) | Target-percent rebalancing (`from_orders(..., size_type="targetpercent", cash_sharing=True)`) and multi-group allocation (`group_lens`, `column_map`). |
-| [`multi_data.py`](./multi_data.py) | Multi-frequency data alignment: `DataSchema`, `Catalog`, `BarPanel`, point-in-time `Dataset.asof` joins, and rolling `Dataset.window` tensor views. |
+| [`jarvis_catalog.py`](./jarvis_catalog.py) | Market data from a Jarvis catalog: `alphax.data.load_bars` into a `BarPanel` (Jarvis `InstrumentId` / `BarSpecification`), `drop_missing`, and a `.sweep()` over it; `--sync` downloads Binance bars through Jarvis's `BinanceClient`. |
 
 ### 2. Factor Engine, Alpha Libraries & Technical Analysis
 | Script | Scenario & Features Covered |
@@ -52,8 +52,7 @@ uv run python examples/live_scale_and_ops.py
 | [`research_and_validation.py`](./research_and_validation.py) | Synthetic markets (`alphax.synthetic`), event study forward paths (`alphax.events`), ML triple-barrier & trend/pivot labeling (`alphax.labels`), classifier evaluation (`alphax.predictions`), constrained grid/random search (`alphax.params`), walk-forward & purged K-fold CV (`alphax.validation`), and anti-overfitting corrections (`probabilistic_sharpe`, `deflated_sharpe`, `pbo_cscv`). |
 | [`live_scale_and_ops.py`](./live_scale_and_ops.py) | Live bar-by-bar `Stepper` (`propose`, `commit`, `reconcile`), incremental continuation (`resume=pf`), portfolio algebra (`alphax.portfolios`) & standalone `alphax.returns`, `chunked.run`, `distributed.run`, disk `Cache`, `save`/`load`, declarative TOML `alphax.config`, `alphax.schedule`, and `check_shapes` / `docs.search`. |
 
-### 6. Live Exchange Data & Webhook Notifications (Network Optional)
+### 6. Webhook Notifications (Network Optional)
 | Script | Scenario & Features Covered |
 | :--- | :--- |
-| [`crypto.py`](./crypto.py), [`binance.py`](./binance.py), [`fetch.py`](./fetch.py), [`download_binance_vision.py`](./download_binance_vision.py) | Fetching & caching OHLCV bars from Binance Spot REST API and Binance Vision S3 archives. |
 | [`notifiers.py`](./notifiers.py) | Sending trade & rebalance alerts via `SlackNotifier` and `TelegramNotifier`. |
