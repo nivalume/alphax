@@ -17,7 +17,7 @@
 
 ### 2. 重的东西放在 feature 后面
 
-`polars` feature 打开 alphax-expr 的 Polars 后端。默认什么都不加：只想跑模拟和指标的人不该为可选后端付编译时间。本地数据的读取在 Python 侧（`alphax.data`，需要 pyarrow），不进 Rust 构建。
+`polars` feature 打开 alphax-expr 的 Polars 后端。默认什么都不加：只想跑模拟和指标的人不该为可选后端付编译时间。行情数据由 Jarvis 提供，在 Python 侧读成面板（`alphax.data.load_bars`，需要 `alphax-trader[data]`），不进 Rust 构建。
 
 ### 3. prelude 是“一个端到端脚本要的名字”
 

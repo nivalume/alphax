@@ -538,19 +538,15 @@ Python 回调是直接调用的：引擎照常在 `py.detach` 里跑，每调一
 
 <a id="data"></a>
 
-## 数据边界：读取全在 Python
+## 数据边界：Jarvis 提供，Python 读成面板
 
 ### 不再有 Arrow C Data 接口
 
-读文件、解码与对齐都在 `alphax.data`（Python）里，不经过 FFI：pyarrow 读批次时自己放下 GIL，用户的解码器是普通 Python 回调，面板拼装与 asof/window 用 NumPy。`alphax-py` 里只剩 `InstrumentId` 与 `BarType` 两个身份类型是 Rust 的绑定（`src/data.rs`）；Cargo 里的 `arrow-*` 依赖只服务 numpy 数组进出 FFI 的那条路，与本地数据无关。
+行情数据归 Jarvis，读取在 `alphax.data`（Python）里，不经过 FFI。`alphax-py` 不再绑定任何身份类型：原来的 `src/data.rs`（`InstrumentId`、`BarType`）已删除，品种与 K 线规格直接用 `jarvis.models` 的类型。Cargo 里的 `arrow-*` 依赖只服务 numpy 数组进出 FFI 的那条路，与行情数据无关。
 
-### 一批解一次
+### 一次读完，转成 F 序面板
 
-`Source.load` 逐文件、逐批读出 `pyarrow.RecordBatch`，交给用户的解码器，再把结果的列按 `output` 投影并校验类型与可空性。CSV 与 Parquet 都只读 `input` 声明的列。
-
-### 出来的面板是 F 序
-
-`Dataset.prepare()` 用 `reshape((T, S), order="F")` 拼出面板——`close` 等五个数组直接就是 `from_signals` 想要的布局，不复制。库里只读本地文件；下载脚本在 `examples/`。
+`load_bars(source, bar_spec, query)` 调 Jarvis 的 `bars()` 只取 `instrument_id`、`ts_close` 和 OHLCV 七列，用 `pyarrow.compute.index_in` 把每行映射到列、`np.unique` 把收盘时间映射到行，再用 `reshape((T, S), order="F")` 拼出面板——`close` 等五个数组直接就是 `from_signals` 想要的布局。库里不下载、不写文件；下载在 Jarvis（`BinanceClient`、`JarvisClient`）。
 
 <a id="docs"></a>
 
@@ -561,7 +557,6 @@ Python 回调是直接调用的：引擎照常在 `py.detach` 里跑，每调一
 | 文档说 | 代码 / 实测 | 影响 |
 |----|----|----|
 | `crates/alphax-py/README.md`“Each individual metric accessor rebuilds the derivation chain … the cache starts empty each time”；`lib.rs` 的 `metrics()` 注释“asking for six of them separately does six times the work” | `PyPortfolio` 持有 `cache: Cache`，结构体自己的文档说“a curve computed for one call is still there for the next”；第二次 `sharpe_ratio()` 约 19 ms，第一次约 90 ms | 读者会以为必须用 `metrics()` 才不慢；实际上单独调用也会命中缓存 |
-| README“`alphax.data` supplies Binance Spot download, CSV caching and aligned OHLCV arrays” | `python/alphax/data.py` 的模块文档是“Read-only local Arrow sources”，包里没有网络代码；下载在 `examples/fetch.py`、`download_binance_vision.py` | 与 AGENTS.md“库 crate 不下载、不写文件”的规则一致的是代码，不是这句文档 |
 | README 第 3 行“zero-copy in” | 只对连续、F 序、float64 的输入成立。C 序、整数、步长切片都会被壳复制（路由表里黄色下划线的格子）；运行结束后 `PyPortfolio` 还会复制一次源宽度的收盘价 | “零拷贝”是一个条件，不是保证；大矩阵应该一开始就用 F 序构造 |
 | “每个参数都可以是标量、每列一维或 `(T, C)`”的通常说法 | 非共享 `init_cash` 的 `(T, C)` 只读第 0 行；共享时 `init_cash` 不收矩阵、`cash_deposits` 要 `(T, n_groups)`；现金流的一维是每根 K 线；bool 参数没有一维形式 | 按文档传一个逐行变化的 `init_cash` 矩阵不会报错，只会被截成第一行 |
 | `lib.rs` 的报错“with no range no stop can ever fire” | alphax-sim 的 `from_signals.rs` 在 open / high / low 为 NaN 时用收盘价重建它们，只给收盘价的止损照样触发（Rust 测试与 Python 实测都是成交在 \[0, 1, 2\]） | Python 用户被迫多传两个数组；只有收盘价的数据只能手工传 `high=close, low=close` |
@@ -583,5 +578,5 @@ Python 回调是直接调用的：引擎照常在 `py.detach` 里跑，每调一
 11. **`python/alphax/chunked.py`、`distributed.py`、`cache.py`**：`chunked.run` 的循环（切数组、`resume=state, row_offset=`、检查点）和 `_concat` 的排序；`distributed.chunks` 怎么不拆开组；`cache._feed` 每种值怎么进摘要。
 12. **`python/alphax/cli.py` → `config.py` → `schedule.py`**：从 `cli.main` 跟到 `config.run`；然后 `tools.py`（help、check_shapes）、`__init__.py` 的 `save` / `load` / `_Persist`。
 13. **`python/alphax/mcp.py`、`docs.py`**：先读模块文档里“不能读什么”，再读 `_read_checkout` 和 `run_backtest` 开头的检查；`docs.Index` 是一个很短的 BM25。
-14. **`src/data.rs`、`python/alphax/data.py`**：Rust 侧只剩 `InstrumentId` 与 `BarType` 两个身份类型；读文件、解码、面板与对齐都在 Python 里（`Source`、`load`、`Dataset.prepare` / `asof` / `window`）。
+14. **`python/alphax/data.py`**：`BarPanel` 与 `load_bars`，把 Jarvis 的 K 线表转成面板；alphax 不再定义身份类型。
 15. **测试**：`test_research_api.py` 覆盖研究工具（指标对 Rust、Stream 对批量、信号函数、收益序列对组合、组合变换、wq101 和分批输出）；`test_builtin_rules.py`、`test_optimization.py`、`test_scale.py`、`test_toolchain.py`、`test_ai.py` 各对一节；`test_bindings.py` 里 `test_a_c_ordered_array_is_refused_rather_than_transposed`、`test_the_engine_does_not_write_through_a_borrowed_array`；`test_column_map.py` 证明映射与铺开在执行和分析上逐项一致，且改写或释放原数组不影响已返回的组合。

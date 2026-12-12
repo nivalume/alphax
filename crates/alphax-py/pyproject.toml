@@ -23,7 +23,8 @@ Documentation = "https://alphax-docs.vercel.app"
 alphax = "alphax.cli:main"
 
 [project.optional-dependencies]
-data = ["pyarrow>=15"]
+# Jarvis owns instrument identities and bar storage; alphax.data reads them.
+data = ["jarvis"]
 plot = ["plotly>=5"]
 pandas = ["pandas>=1.5"]
 config = ["tomli>=2; python_version < '3.11'"]

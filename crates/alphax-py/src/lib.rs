@@ -44,7 +44,6 @@
 
 pub mod array;
 mod callbacks;
-pub mod data;
 pub mod expr;
 mod indicators;
 pub mod params;
@@ -2924,8 +2923,6 @@ fn market_optional<'a>(
 /// The extension module.
 #[pymodule]
 fn _alphax(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<data::PyInstrumentId>()?;
-    m.add_class::<data::PyBarType>()?;
     m.add_class::<PyPortfolio>()?;
     m.add_class::<callbacks::PyContext>()?;
     m.add_class::<resume::PySimState>()?;

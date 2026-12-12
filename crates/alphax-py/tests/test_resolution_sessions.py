@@ -100,21 +100,6 @@ def test_a_forced_exit_on_every_column():
     np.testing.assert_array_equal(o["side"], [0, 1, 0, 1])
 
 
-def test_dropping_the_times_an_instrument_is_missing():
-    panel = alphax.data.BarPanel(
-        time=np.arange(3),
-        bar_types=("a", "b"),
-        open=np.ones((3, 2)),
-        high=np.ones((3, 2)),
-        low=np.ones((3, 2)),
-        close=np.array([[1.0, 2.0], [1.0, N], [1.0, 2.0]]),
-        volume=np.ones((3, 2)),
-    )
-    dropped = panel.drop_missing()
-    np.testing.assert_array_equal(dropped.time, [0, 2])
-    assert dropped.shape == (2, 2)
-
-
 def test_the_percent_size_types():
     close = np.full((3, 1), 100.0)
     size = np.array([[50.0], [N], [N]])
